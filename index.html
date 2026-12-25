@@ -169,30 +169,60 @@ function load(index){
   return entry;
 }
 
-function renderFrame(frame){
-  const index=Math.floor(frame/info.batch);
-  const entry=load(index);
+// Keep the completed footer in place while the open rose repeats above it.
+const loopStart=Math.round(info.fps*12.2);
+const blend=Math.round(info.fps*.3);
+const loopLength=info.total-loopStart-blend;
+const loopGroup=Math.floor(loopStart/info.batch);
+let finalFooterReady=false;
+
+function drawFramePart(frame,cut){
+  const entry=load(Math.floor(frame/info.batch));
   if(!entry?.ready)return false;
   const cell=frame%info.batch;
   base.drawImage(entry.image,(cell%info.columns)*info.width,Math.floor(cell/info.columns)*info.height,
-    info.width,info.height,0,0,w,h);
-  displayTime=frame/info.fps;
+    info.width,info.height*cut/h,0,0,w,cut);
+  return true;
+}
+
+function renderFrame(frame,looping){
+  if(looping&&!finalFooterReady){
+    if(!drawFramePart(info.total-1,h))return false;
+    finalFooterReady=true;
+  }
+  if(!drawFramePart(frame,looping?topHeight:h))return false;
+  if(frame>=info.total-blend){
+    const step=frame-(info.total-blend);
+    base.globalAlpha=(step+1)/blend;
+    drawFramePart(loopStart+step,topHeight);
+    base.globalAlpha=1;
+  }
+  displayTime=(looping?info.total-1:frame)/info.fps;
+  lastTintTime=-1;
   draw(displayTime);
   shown=frame;
-  for(const key of cache.keys())if(key<index-1||key>index+3)cache.delete(key);
+  const index=Math.floor(frame/info.batch);
+  for(const key of cache.keys()){
+    const seam=frame>=info.total-info.batch*3&&key>=loopGroup&&key<=loopGroup+1;
+    if(!seam&&(key<index-1||key>index+3))cache.delete(key);
+  }
   return true;
 }
 
 function animate(now){
   if(firstTime===undefined){
-    if(!renderFrame(0)){requestAnimationFrame(animate);return;}
+    if(!renderFrame(0,false)){requestAnimationFrame(animate);return;}
     firstTime=now;
   }
-  const current=Math.min(info.total-1,Math.floor((now-firstTime)*info.fps/1000));
+  const elapsed=Math.floor((now-firstTime)*info.fps/1000);
+  const looping=elapsed>=info.total;
+  const current=looping?loopStart+blend+(elapsed-info.total)%loopLength:elapsed;
   const group=Math.floor(current/info.batch);
   load(group+1);load(group+2);
-  if(current!==shown)renderFrame(current);
-  if(shown<info.total-1)requestAnimationFrame(animate);
+  if(current>=info.total-info.batch*3){load(loopGroup);load(loopGroup+1);}
+  if(looping&&!finalFooterReady)load(Math.floor((info.total-1)/info.batch));
+  if(current!==shown)renderFrame(current,looping);
+  requestAnimationFrame(animate);
 }
 
 function enableSound(){
